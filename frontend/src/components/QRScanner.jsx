@@ -22,33 +22,96 @@ const QRScanner = ({ onScan, onClose }) => {
   const startCamera = async () => {
     try {
       setError(null);
+      setHasPermission(null);
       
-      // Request camera permission
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { 
-          facingMode: 'environment', // Use back camera on mobile
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        }
-      });
+      console.log('🎥 Requesting camera access...');
+      
+      // Check if mediaDevices is supported
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('Camera API not supported in this browser');
+      }
+      
+      // Try with back camera first (for mobile)
+      let stream = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { 
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          }
+        });
+        console.log('✅ Got back camera stream');
+      } catch (backCameraError) {
+        console.log('⚠️ Back camera failed, trying any camera...');
+        // Fallback to any available camera
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          }
+        });
+        console.log('✅ Got camera stream');
+      }
+
+      if (!stream) {
+        throw new Error('Failed to get camera stream');
+      }
 
       streamRef.current = stream;
       
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         videoRef.current.setAttribute('playsinline', true);
+        videoRef.current.setAttribute('autoplay', true);
+        videoRef.current.setAttribute('muted', true);
+        
+        // Wait for video to be ready
+        await new Promise((resolve, reject) => {
+          videoRef.current.onloadedmetadata = () => {
+            console.log('✅ Video metadata loaded');
+            resolve();
+          };
+          videoRef.current.onerror = (err) => {
+            console.error('❌ Video error:', err);
+            reject(new Error('Video failed to load'));
+          };
+          
+          // Timeout after 10 seconds
+          setTimeout(() => reject(new Error('Camera timeout')), 10000);
+        });
+        
         await videoRef.current.play();
+        console.log('✅ Video playing');
+        
         setHasPermission(true);
         setIsScanning(true);
+        toast.success('Camera started successfully!', { icon: '📸' });
         
-        // Start scanning
-        scanIntervalRef.current = setInterval(scanQRCode, 500);
+        // Start scanning after a short delay
+        setTimeout(() => {
+          scanIntervalRef.current = setInterval(scanQRCode, 500);
+          console.log('✅ QR scanning started');
+        }, 500);
       }
     } catch (err) {
-      console.error('Camera error:', err);
+      console.error('❌ Camera error:', err);
       setHasPermission(false);
-      setError(err.message || 'Unable to access camera');
-      toast.error('Camera access denied. Please enable camera permissions.');
+      
+      let errorMessage = 'Unable to access camera';
+      
+      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+        errorMessage = 'Camera permission denied. Please allow camera access in your browser settings.';
+      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+        errorMessage = 'No camera found on this device.';
+      } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
+        errorMessage = 'Camera is already in use by another application.';
+      } else if (err.message) {
+        errorMessage = err.message;
+      }
+      
+      setError(errorMessage);
+      toast.error(errorMessage, { duration: 5000 });
     }
   };
 

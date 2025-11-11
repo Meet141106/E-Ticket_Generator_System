@@ -2,8 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import axios from 'axios';
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
+import html2pdf from 'html2pdf.js';
 import toast from 'react-hot-toast';
 import { Download, CheckCircle, Calendar, MapPin, Mail, Phone } from 'lucide-react';
 import { API_ENDPOINTS } from '../config';
@@ -34,103 +33,66 @@ const Ticket = () => {
     }
   };
 
-  const downloadTicket = async () => {
+  const downloadTicket = () => {
     try {
-      const loadingToast = toast.loading('Preparing ticket for download...');
+      toast.loading('Opening print dialog...');
       
-      const element = ticketRef.current;
-      
-      // Wait for all images to load completely
-      const images = element.getElementsByTagName('img');
-      console.log(`📸 Found ${images.length} images to load`);
-      
-      await Promise.all(
-        Array.from(images).map((img, index) => {
-          return new Promise((resolve, reject) => {
-            if (img.complete && img.naturalHeight !== 0) {
-              console.log(`✅ Image ${index + 1} already loaded`);
-              resolve();
-            } else {
-              console.log(`⏳ Waiting for image ${index + 1} to load...`);
-              img.onload = () => {
-                console.log(`✅ Image ${index + 1} loaded successfully`);
-                resolve();
-              };
-              img.onerror = (err) => {
-                console.error(`❌ Image ${index + 1} failed to load:`, err);
-                resolve(); // Continue even if image fails
-              };
-              // Force reload if not loaded
-              if (!img.src) {
-                reject(new Error('Image source is empty'));
-              }
-            }
-          });
-        })
-      );
-
-      // Additional delay to ensure rendering is complete
-      toast.loading('Generating PDF...', { id: loadingToast });
-      await new Promise(resolve => setTimeout(resolve, 500));
-
-      console.log('📄 Starting PDF generation...');
-      
-      const canvas = await html2canvas(element, {
-        scale: 3,
-        backgroundColor: '#1e1b4b',
-        useCORS: true,
-        allowTaint: true,
-        logging: true,
-        width: element.scrollWidth,
-        height: element.scrollHeight,
-        onclone: (clonedDoc) => {
-          // Ensure QR code is visible in cloned document
-          const clonedImages = clonedDoc.getElementsByTagName('img');
-          Array.from(clonedImages).forEach(img => {
-            img.style.display = 'block';
-            img.style.visibility = 'visible';
-          });
+      // Add print-specific styles
+      const style = document.createElement('style');
+      style.id = 'print-styles';
+      style.innerHTML = `
+        @media print {
+          body * {
+            visibility: hidden;
+          }
+          #ticket-container, #ticket-container * {
+            visibility: visible;
+          }
+          #ticket-container {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+          }
+          .no-print {
+            display: none !important;
+          }
+          img {
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+          }
         }
-      });
-
-      console.log(`✅ Canvas created: ${canvas.width}x${canvas.height}`);
-
-      const imgData = canvas.toDataURL('image/png', 1.0);
+        @page {
+          size: A4;
+          margin: 20mm;
+        }
+      `;
+      document.head.appendChild(style);
       
-      // A4 size in mm
-      const pdf = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4'
-      });
-
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
-      const imgWidth = canvas.width;
-      const imgHeight = canvas.height;
-      const ratio = Math.min(pdfWidth / imgWidth, pdfHeight / imgHeight);
-      const imgX = (pdfWidth - imgWidth * ratio) / 2;
-      const imgY = 10;
-
-      pdf.addImage(
-        imgData, 
-        'PNG', 
-        imgX, 
-        imgY, 
-        imgWidth * ratio, 
-        imgHeight * ratio
-      );
+      // Set the ID on the ticket container
+      const element = ticketRef.current;
+      element.id = 'ticket-container';
       
-      pdf.save(`E-Ticket-${ticket.ticketID}.pdf`);
+      // Trigger print
+      setTimeout(() => {
+        window.print();
+        
+        // Remove print styles after printing
+        setTimeout(() => {
+          const printStyle = document.getElementById('print-styles');
+          if (printStyle) {
+            printStyle.remove();
+          }
+          toast.dismiss();
+          toast.success('Print dialog opened! Save as PDF or print.', { duration: 4000 });
+        }, 500);
+      }, 100);
       
-      console.log('✅ PDF saved successfully!');
-      
-      toast.dismiss(loadingToast);
-      toast.success('Ticket downloaded successfully! 📥', { duration: 3000 });
     } catch (error) {
-      console.error('❌ PDF generation error:', error);
+      console.error('❌ Print error:', error);
       toast.dismiss();
-      toast.error('Failed to download ticket. Please try again.');
+      toast.error('Failed to open print dialog.');
     }
   };
 
@@ -194,18 +156,15 @@ const Ticket = () => {
 
             {/* QR Code Section */}
             <div className="text-center mb-4 sm:mb-6">
-              <motion.div
-                className="inline-block p-3 sm:p-4 bg-white rounded-xl"
-                whileHover={{ scale: 1.05 }}
-              >
+              <div className="inline-block p-3 sm:p-4 bg-white rounded-xl">
                 <img 
                   src={ticket.qrCodeURL} 
                   alt="QR Code" 
                   className="w-32 h-32 sm:w-40 sm:h-40 md:w-48 md:h-48 mx-auto"
-                  crossOrigin="anonymous"
+                  style={{ display: 'block', maxWidth: '100%', height: 'auto' }}
                 />
-              </motion.div>
-              <p className="mt-3 sm:mt-4 text-lg sm:text-xl md:text-2xl font-bold gradient-text break-all px-2">
+              </div>
+              <p className="mt-3 sm:mt-4 text-lg sm:text-xl md:text-2xl font-bold text-blue-400 break-all px-2" style={{ color: '#60a5fa' }}>
                 {ticket.ticketID}
               </p>
               <p className="text-xs sm:text-sm text-gray-400 mt-1 px-2">Scan this QR code at the venue</p>
@@ -254,17 +213,17 @@ const Ticket = () => {
         </div>
 
         {/* Download Button */}
-        <div className="mt-6 sm:mt-8 text-center px-4">
+        <div className="mt-6 sm:mt-8 text-center px-4 no-print">
           <Button 
             onClick={downloadTicket}
             variant="primary"
             className="text-base sm:text-lg px-6 sm:px-8 py-3 sm:py-4 w-full sm:w-auto"
           >
             <Download className="w-4 h-4 sm:w-5 sm:h-5 inline mr-2" />
-            Download Ticket as PDF
+            Download / Print Ticket
           </Button>
           <p className="mt-3 sm:mt-4 text-xs sm:text-sm text-gray-400">
-            Save this ticket or take a screenshot for entry
+            Click to save as PDF or print your ticket
           </p>
         </div>
       </motion.div>
